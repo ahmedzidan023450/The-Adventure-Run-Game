@@ -7,6 +7,7 @@ public class SpinningTrap : MonoBehaviour
 
     void Update()
     {
-        transform.Rotate(rotationSpeed * Time.deltaTime);
+        float mult = GameManager.Instance != null ? GameManager.difficultyMultiplier : 1f;
+        transform.Rotate(rotationSpeed * mult * Time.deltaTime);
     }
 }

@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using TMPro;
@@ -5,14 +6,37 @@ using TMPro;
 public class GameManager : MonoBehaviour
 {
     public static GameManager Instance;
+    public static float difficultyMultiplier = 1f;
 
     [Header("Game Settings")]
+    public int targetCoins = 50;
     public int score = 0;
     public int lives = 3;
     public bool useTimer = true;
-    public float timeRemaining = 60f;
+    public float timeRemaining = 300f; // 5 دقائق = 300 ثانية
 
-    [Header("UI References (We will link these next)")]
+    [Header("How To Play Settings")]
+    public GameObject howToPlayPanel;
+    public float howToPlayDuration = 10f;
+    public TextMeshProUGUI howToPlayCountdownText; // اختياري
+
+    [Header("Wave Difficulty Settings")]
+    public float speedIncreasePerWave = 0.5f;
+    public float timerSpeedIncreasePerWave = 0.5f;
+    public GameObject[] wave2Traps; // يظهر عند 10 عملات
+    public GameObject[] wave3Traps; // يظهر عند 20 عملة
+    public GameObject[] wave4Traps; // يظهر عند 30 عملة
+    public GameObject[] wave5Traps; // يظهر عند 40 عملة
+
+    [Header("Audio Settings")]
+    public AudioSource musicSource;
+    public AudioSource sfxSource;
+    public AudioClip gameMusicClip;
+    public AudioClip coinClip;
+    public AudioClip winClip;
+    public AudioClip loseClip;
+
+    [Header("UI References")]
     public TextMeshProUGUI scoreText;
     public TextMeshProUGUI timerText;
     public TextMeshProUGUI livesText;
@@ -20,54 +44,104 @@ public class GameManager : MonoBehaviour
     public GameObject winScreen;
     public GameObject gameOverScreen;
 
+    private int coinsCollected = 0;
+    private int currentWave = 1;
+    private float timerSpeedMultiplier = 1f;
     private bool isGameActive = true;
     private bool isPaused = false;
+    private bool isShowingHowToPlay = false;
 
     void Awake()
     {
-        // Singleton Pattern: allows any script to access GameManager.Instance easily
         if (Instance == null)
             Instance = this;
         else
             Destroy(gameObject);
+
+        difficultyMultiplier = 1f;
+        timerSpeedMultiplier = 1f;
     }
 
     void Start()
     {
-        Time.timeScale = 1f;
-        SetCursorState(false);
-
         if (pauseScreen != null) pauseScreen.SetActive(false);
         if (winScreen != null) winScreen.SetActive(false);
         if (gameOverScreen != null) gameOverScreen.SetActive(false);
 
+        SetTrapsActive(wave2Traps, false);
+        SetTrapsActive(wave3Traps, false);
+        SetTrapsActive(wave4Traps, false);
+        SetTrapsActive(wave5Traps, false);
+
+        if (musicSource != null && gameMusicClip != null)
+        {
+            musicSource.clip = gameMusicClip;
+            musicSource.loop = true;
+            musicSource.Play();
+        }
+
         UpdateUI();
+
+        if (howToPlayPanel != null)
+        {
+            StartCoroutine(HowToPlayRoutine());
+        }
+        else
+        {
+            Time.timeScale = 1f;
+            SetCursorState(false);
+        }
+    }
+
+    private IEnumerator HowToPlayRoutine()
+    {
+        isShowingHowToPlay = true;
+        howToPlayPanel.SetActive(true);
+        Time.timeScale = 0f;
+        SetCursorState(false);
+
+        float timer = howToPlayDuration;
+        while (timer > 0f)
+        {
+            if (howToPlayCountdownText != null)
+            {
+                howToPlayCountdownText.text = "Starting in " + Mathf.CeilToInt(timer) + "...";
+            }
+            yield return null;
+            timer -= Time.unscaledDeltaTime;
+        }
+
+        howToPlayPanel.SetActive(false);
+        Time.timeScale = 1f;
+        SetCursorState(false);
+        isShowingHowToPlay = false;
     }
 
     void Update()
     {
-        if (!isGameActive) return;
+        if (!isGameActive || isShowingHowToPlay) return;
 
-        // Toggle Pause with P or Escape (P is easier while testing inside Unity Editor)
         if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.P))
         {
             if (isPaused) ResumeGame();
             else PauseGame();
         }
 
-        // Countdown Timer
         if (!isPaused && useTimer)
         {
             if (timeRemaining > 0f)
             {
-                timeRemaining -= Time.deltaTime;
-                UpdateTimerUI();
-            }
-            else
-            {
-                timeRemaining = 0f;
-                UpdateTimerUI();
-                GameOver();
+                timeRemaining -= Time.deltaTime * timerSpeedMultiplier;
+                if (timeRemaining <= 0f)
+                {
+                    timeRemaining = 0f;
+                    UpdateTimerUI();
+                    GameOver();
+                }
+                else
+                {
+                    UpdateTimerUI();
+                }
             }
         }
     }
@@ -76,9 +150,45 @@ public class GameManager : MonoBehaviour
     {
         if (!isGameActive) return;
 
+        if (sfxSource != null && coinClip != null)
+        {
+            sfxSource.PlayOneShot(coinClip);
+        }
+
         score += amount;
+        coinsCollected++;
+        CheckWaveProgression();
         UpdateUI();
-        Debug.Log("Coin Collected! Score: " + score);
+
+        if (coinsCollected >= targetCoins)
+        {
+            WinGame();
+        }
+    }
+
+    private void CheckWaveProgression()
+    {
+        int newWave = (coinsCollected / 10) + 1;
+        if (newWave > currentWave)
+        {
+            currentWave = newWave;
+            difficultyMultiplier = 1f + (currentWave - 1) * speedIncreasePerWave;
+            timerSpeedMultiplier = 1f + (currentWave - 1) * timerSpeedIncreasePerWave;
+
+            if (currentWave >= 2) SetTrapsActive(wave2Traps, true);
+            if (currentWave >= 3) SetTrapsActive(wave3Traps, true);
+            if (currentWave >= 4) SetTrapsActive(wave4Traps, true);
+            if (currentWave >= 5) SetTrapsActive(wave5Traps, true);
+        }
+    }
+
+    private void SetTrapsActive(GameObject[] traps, bool state)
+    {
+        if (traps == null) return;
+        foreach (GameObject trap in traps)
+        {
+            if (trap != null) trap.SetActive(state);
+        }
     }
 
     public void LoseLife()
@@ -87,7 +197,6 @@ public class GameManager : MonoBehaviour
 
         lives--;
         UpdateUI();
-        Debug.Log("Lost a life! Remaining Lives: " + lives);
 
         if (lives <= 0)
         {
@@ -108,6 +217,7 @@ public class GameManager : MonoBehaviour
         isPaused = true;
         Time.timeScale = 0f;
         SetCursorState(true);
+        if (musicSource != null) musicSource.Pause();
         if (pauseScreen != null) pauseScreen.SetActive(true);
     }
 
@@ -116,6 +226,7 @@ public class GameManager : MonoBehaviour
         isPaused = false;
         Time.timeScale = 1f;
         SetCursorState(false);
+        if (musicSource != null) musicSource.UnPause();
         if (pauseScreen != null) pauseScreen.SetActive(false);
     }
 
@@ -126,8 +237,11 @@ public class GameManager : MonoBehaviour
         isGameActive = false;
         Time.timeScale = 0f;
         SetCursorState(true);
+
+        if (musicSource != null) musicSource.Stop();
+        if (sfxSource != null && winClip != null) sfxSource.PlayOneShot(winClip);
+
         if (winScreen != null) winScreen.SetActive(true);
-        Debug.Log("YOU WIN!");
     }
 
     public void GameOver()
@@ -137,8 +251,11 @@ public class GameManager : MonoBehaviour
         isGameActive = false;
         Time.timeScale = 0f;
         SetCursorState(true);
+
+        if (musicSource != null) musicSource.Stop();
+        if (sfxSource != null && loseClip != null) sfxSource.PlayOneShot(loseClip);
+
         if (gameOverScreen != null) gameOverScreen.SetActive(true);
-        Debug.Log("GAME OVER!");
     }
 
     public void RestartLevel()
@@ -156,12 +273,11 @@ public class GameManager : MonoBehaviour
     public void QuitGame()
     {
         Application.Quit();
-        Debug.Log("Game Quit!");
     }
 
     private void UpdateUI()
     {
-        if (scoreText != null) scoreText.text = "SCORE: " + score;
+        if (scoreText != null) scoreText.text = "COINS: " + coinsCollected + " / " + targetCoins;
         if (livesText != null) livesText.text = "LIVES: " + lives;
         UpdateTimerUI();
     }

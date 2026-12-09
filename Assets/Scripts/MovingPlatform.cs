@@ -19,7 +19,10 @@ public class MovingPlatform : MonoBehaviour
 
     void FixedUpdate()
     {
-        transform.position = Vector3.MoveTowards(transform.position, targetPosition, speed * Time.fixedDeltaTime);
+        float mult = GameManager.Instance != null ? GameManager.difficultyMultiplier : 1f;
+        float currentSpeed = speed * mult;
+
+        transform.position = Vector3.MoveTowards(transform.position, targetPosition, currentSpeed * Time.fixedDeltaTime);
 
         if (Vector3.Distance(transform.position, targetPosition) < 0.05f)
         {
